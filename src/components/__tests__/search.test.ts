@@ -76,6 +76,15 @@ describe("rankResults", () => {
     expect(ranked[0].excerpt).toContain("<mark>application</mark>");
   });
 
+  it("highlights matches in the parent title, which is not in the content", () => {
+    const child = {
+      ...page("Se connecter.", "Connexion"),
+      meta: { title: "Connexion", parent_title: "Application <mobile>" },
+    };
+    const ranked = rankResults([child], tokenize("appli"));
+    expect(ranked[0].title_html).toBe("<mark>Application</mark> &lt;mobile&gt; &gt; Connexion");
+  });
+
   it("keeps whole-word matches only when some exist", () => {
     const phrase = { ...page("Changer son mot de passe."), id: "phrase" };
     const passport = { ...page("Le mot de votre passeport."), id: "passport" };

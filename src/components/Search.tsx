@@ -5,6 +5,7 @@ interface SearchResult {
   url: string;
   raw_url: string;
   excerpt: string;
+  title_html?: string;
   content: string;
   meta: { title?: string; parent_title?: string };
 }
@@ -89,14 +90,31 @@ function escapeHtml(s: string): string {
 // Pagefind centers its excerpt on the densest cluster of matches, which for
 // "mot de passe" is often a run of "de". Center on the exact phrase instead,
 // or else on the window holding the most distinct meaningful query words.
-export function buildExcerpt(content: string, words: string[], prefixLast = false): string {
-  const tokens = tokenizeWithOffsets(content);
-  if (tokens.length === 0) return "";
+function highlighter(words: string[], prefixLast: boolean): (w: string) => boolean {
   const significant = new Set(words.filter((w) => !STOP_WORDS.has(w)));
   const highlight = significant.size > 0 ? significant : new Set(words);
   const last = words[words.length - 1];
-  const isHighlighted = (w: string) =>
-    highlight.has(w) || (prefixLast && last !== undefined && w.startsWith(last));
+  return (w) => highlight.has(w) || (prefixLast && last !== undefined && w.startsWith(last));
+}
+
+// Escape text and wrap the query words it contains in <mark>.
+export function highlightText(text: string, words: string[], prefixLast = false): string {
+  const isHighlighted = highlighter(words, prefixLast);
+  let html = "";
+  let pos = 0;
+  for (const t of tokenizeWithOffsets(text)) {
+    html += escapeHtml(text.slice(pos, t.start));
+    const word = escapeHtml(text.slice(t.start, t.end));
+    html += isHighlighted(t.word) ? `<mark>${word}</mark>` : word;
+    pos = t.end;
+  }
+  return html + escapeHtml(text.slice(pos));
+}
+
+export function buildExcerpt(content: string, words: string[], prefixLast = false): string {
+  const tokens = tokenizeWithOffsets(content);
+  if (tokens.length === 0) return "";
+  const isHighlighted = highlighter(words, prefixLast);
   const marked = new Set<number>();
   const starts = words.length > 0 ? phraseStarts(tokens, words) : [];
   for (const s of starts) for (let j = 0; j < words.length; j++) marked.add(s + j);
@@ -134,7 +152,8 @@ export function buildExcerpt(content: string, words: string[], prefixLast = fals
 }
 
 // Keep pages containing every query word, exact-phrase matches first, with an
-// excerpt showing why each page matched. If no page has every word whole, the
+// excerpt and title showing why each page matched (the parent title is only
+// indexed as metadata, so a match there never shows in the excerpt). If no page has every word whole, the
 // user is likely mid-word or abbreviating ("appli"): match the last by prefix.
 export function rankResults(results: SearchResult[], words: string[]): SearchResult[] {
   let prefixLast = false;
@@ -148,6 +167,11 @@ export function rankResults(results: SearchResult[], words: string[]): SearchRes
   return [...phrase, ...others].map((r) => ({
     ...r,
     excerpt: buildExcerpt(r.content, words, prefixLast),
+    title_html: highlightText(
+      `${r.meta.parent_title ? `${r.meta.parent_title} > ` : ""}${r.meta.title || r.raw_url}`,
+      words,
+      prefixLast,
+    ),
   }));
 }
 
@@ -383,10 +407,8 @@ export function SearchResults({
               }}
             >
               <a href={r.raw_url} onClick={onClose}>
-                <strong>
-                  {r.meta.parent_title ? `${r.meta.parent_title} > ` : ""}
-                  {r.meta.title || r.raw_url}
-                </strong>
+                {/* Built by highlightText, which escapes the title and only adds <mark>. */}
+                <strong dangerouslySetInnerHTML={{ __html: r.title_html ?? "" }} />
                 {/* Pagefind sanitizes excerpt content and only injects <mark> highlight tags. */}
                 <span dangerouslySetInnerHTML={{ __html: r.excerpt }} />
               </a>
