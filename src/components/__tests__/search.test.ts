@@ -67,4 +67,19 @@ describe("rankResults", () => {
     const ranked = rankResults([scattered, partial, phrase], tokenize("mot de passe"));
     expect(ranked.map((r) => r.id)).toEqual(["phrase", "scattered"]);
   });
+
+  it("matches the last word by prefix when no page has it whole", () => {
+    const app = { ...page("Installer l'application mobile."), id: "app" };
+    const other = { ...page("Autre chose."), id: "other" };
+    const ranked = rankResults([app, other], tokenize("appli"));
+    expect(ranked.map((r) => r.id)).toEqual(["app"]);
+    expect(ranked[0].excerpt).toContain("<mark>application</mark>");
+  });
+
+  it("keeps whole-word matches only when some exist", () => {
+    const phrase = { ...page("Changer son mot de passe."), id: "phrase" };
+    const passport = { ...page("Le mot de votre passeport."), id: "passport" };
+    const ranked = rankResults([passport, phrase], tokenize("mot de passe"));
+    expect(ranked.map((r) => r.id)).toEqual(["phrase"]);
+  });
 });

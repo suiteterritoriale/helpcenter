@@ -24,12 +24,22 @@ export function tokenize(text: string): string[] {
 }
 
 // Pagefind matches terms by prefix ("passe" also finds "passeport"), so keep
-// only pages that contain every word of the query as a whole word.
-export function containsAllWords(result: SearchResult, words: string[]): boolean {
+// only pages that contain every word of the query as a whole word. With
+// prefixLast, the last word may be the start of a page word ("appli" finds
+// "application"), for queries with no whole-word match.
+export function containsAllWords(
+  result: SearchResult,
+  words: string[],
+  prefixLast = false,
+): boolean {
   const pageWords = new Set(
     tokenize(`${result.meta.parent_title ?? ""} ${result.meta.title ?? ""} ${result.content}`),
   );
-  return words.every((w) => pageWords.has(w));
+  return words.every((w, i) =>
+    prefixLast && i === words.length - 1
+      ? Array.from(pageWords).some((p) => p.startsWith(w))
+      : pageWords.has(w),
+  );
 }
 
 const EXCERPT_WORDS = 20;
@@ -79,15 +89,18 @@ function escapeHtml(s: string): string {
 // Pagefind centers its excerpt on the densest cluster of matches, which for
 // "mot de passe" is often a run of "de". Center on the exact phrase instead,
 // or else on the window holding the most distinct meaningful query words.
-export function buildExcerpt(content: string, words: string[]): string {
+export function buildExcerpt(content: string, words: string[], prefixLast = false): string {
   const tokens = tokenizeWithOffsets(content);
   if (tokens.length === 0) return "";
   const significant = new Set(words.filter((w) => !STOP_WORDS.has(w)));
   const highlight = significant.size > 0 ? significant : new Set(words);
+  const last = words[words.length - 1];
+  const isHighlighted = (w: string) =>
+    highlight.has(w) || (prefixLast && last !== undefined && w.startsWith(last));
   const marked = new Set<number>();
   const starts = words.length > 0 ? phraseStarts(tokens, words) : [];
   for (const s of starts) for (let j = 0; j < words.length; j++) marked.add(s + j);
-  tokens.forEach((t, i) => highlight.has(t.word) && marked.add(i));
+  tokens.forEach((t, i) => isHighlighted(t.word) && marked.add(i));
 
   let anchor = starts[0] ?? -1;
   if (anchor < 0) {
@@ -95,7 +108,7 @@ export function buildExcerpt(content: string, words: string[]): string {
     for (let i = 0; i < tokens.length; i++) {
       const seen = new Set<string>();
       for (let j = i; j < Math.min(i + EXCERPT_WORDS, tokens.length); j++) {
-        if (highlight.has(tokens[j].word)) seen.add(tokens[j].word);
+        if (isHighlighted(tokens[j].word)) seen.add(tokens[j].word);
       }
       if (seen.size > best) {
         best = seen.size;
@@ -104,11 +117,11 @@ export function buildExcerpt(content: string, words: string[]): string {
     }
   }
   const first = Math.max(0, anchor - EXCERPT_LEAD);
-  const last = Math.min(tokens.length, first + EXCERPT_WORDS) - 1;
+  const end = Math.min(tokens.length, first + EXCERPT_WORDS) - 1;
 
   let html = "";
   let pos = tokens[first].start;
-  for (let i = first; i <= last; i++) {
+  for (let i = first; i <= end; i++) {
     const t = tokens[i];
     html += escapeHtml(content.slice(pos, t.start));
     const text = escapeHtml(content.slice(t.start, t.end));
@@ -121,12 +134,21 @@ export function buildExcerpt(content: string, words: string[]): string {
 }
 
 // Keep pages containing every query word, exact-phrase matches first, with an
-// excerpt showing why each page matched.
+// excerpt showing why each page matched. If no page has every word whole, the
+// user is likely mid-word or abbreviating ("appli"): match the last by prefix.
 export function rankResults(results: SearchResult[], words: string[]): SearchResult[] {
-  const matching = results.filter((r) => containsAllWords(r, words));
+  let prefixLast = false;
+  let matching = results.filter((r) => containsAllWords(r, words));
+  if (matching.length === 0) {
+    prefixLast = true;
+    matching = results.filter((r) => containsAllWords(r, words, true));
+  }
   const phrase = matching.filter((r) => containsPhrase(r, words));
   const others = matching.filter((r) => !phrase.includes(r));
-  return [...phrase, ...others].map((r) => ({ ...r, excerpt: buildExcerpt(r.content, words) }));
+  return [...phrase, ...others].map((r) => ({
+    ...r,
+    excerpt: buildExcerpt(r.content, words, prefixLast),
+  }));
 }
 
 interface Pagefind {
