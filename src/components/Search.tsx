@@ -123,7 +123,10 @@ export function buildExcerpt(content: string, words: string[], prefixLast = fals
   let anchor = starts[0] ?? -1;
   if (anchor < 0) {
     let best = 0;
+    // Start windows on a match only: otherwise the first best window ends with
+    // the match, which then falls outside the excerpt once shifted by the lead.
     for (let i = 0; i < tokens.length; i++) {
+      if (!isHighlighted(tokens[i].word)) continue;
       const seen = new Set<string>();
       for (let j = i; j < Math.min(i + EXCERPT_WORDS, tokens.length); j++) {
         if (isHighlighted(tokens[j].word)) seen.add(tokens[j].word);

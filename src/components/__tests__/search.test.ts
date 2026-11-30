@@ -54,6 +54,13 @@ describe("buildExcerpt", () => {
     expect(excerpt).toContain("<mark>passe</mark>");
   });
 
+  it("keeps a lone match in the excerpt when there is no exact phrase", () => {
+    const filler = "Le choix de la date de la session de formation de l'agent. ".repeat(4);
+    expect(buildExcerpt(`${filler}Installer l'application.`, ["appli"], true)).toContain(
+      "<mark>application</mark>",
+    );
+  });
+
   it("escapes HTML", () => {
     expect(buildExcerpt("Un <mot> & co", ["mot"])).toBe("Un &lt;<mark>mot</mark>&gt; &amp; co");
   });
