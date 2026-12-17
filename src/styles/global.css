@@ -157,6 +157,13 @@ body {
   --active: var(--background-alt-blue-france-active);
 }
 
+/* DSFR sets the summary to 0.75rem (0.875rem on md+); match body text instead. */
+.helpcenter-article .fr-summary,
+.helpcenter-article .fr-summary__link {
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+
 .helpcenter-article .fr-summary li:has(> ol) {
   padding-bottom: 0;
 }
